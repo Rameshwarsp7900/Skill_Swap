@@ -1,0 +1,395 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum VerificationStatus {
+  UNVERIFIED
+  PENDING
+  VERIFIED
+  REJECTED
+}
+
+enum SkillType {
+  OFFERING
+  SEEKING
+}
+
+enum ProficiencyLevel {
+  BEGINNER
+  INTERMEDIATE
+  EXPERT
+}
+
+enum SessionType {
+  IN_PERSON
+  REMOTE
+}
+
+enum SessionStatus {
+  REQUESTED
+  ACCEPTED
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum TransactionType {
+  SESSION_COMPLETE
+  ADMIN_GRANT
+  REFUND
+  PURCHASE
+  BONUS
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+}
+
+enum ReportReason {
+  INAPPROPRIATE
+  NO_SHOW
+  HARASSMENT
+  FRAUD
+  OTHER
+}
+
+enum ReportStatus {
+  PENDING
+  INVESTIGATING
+  RESOLVED
+  DISMISSED
+}
+
+model User {
+  id                    String             @id @default(uuid())
+  email                 String             @unique
+  phone                 String?            @unique
+  passwordHash          String
+  fullName              String
+  profileImageUrl       String?
+  videoIntroUrl         String?
+  bio                   String?
+  locationCity          String
+  locationCountry       String
+  lat                   Float?
+  lng                   Float?
+  verificationStatus    VerificationStatus @default(UNVERIFIED)
+  trustScore            Int                @default(50)
+  creditsBalance        Int                @default(10)
+  lifetimeEarned        Int                @default(0)
+  lifetimeSpent         Int                @default(0)
+  responseTime          Int?
+  isActive              Boolean            @default(true)
+  lastActiveAt          DateTime?
+  createdAt             DateTime           @default(now())
+  updatedAt             DateTime           @updatedAt
+
+  userSkills            UserSkill[]
+  sessionsAsTeacher     Session[]          @relation("TeacherSessions")
+  sessionsAsLearner     Session[]          @relation("LearnerSessions")
+  availability          Availability[]
+  transactionsFrom      Transaction[]      @relation("FromUser")
+  transactionsTo        Transaction[]      @relation("ToUser")
+  messagesSent          Message[]          @relation("SentMessages")
+  messagesReceived      Message[]          @relation("ReceivedMessages")
+  reviewsGiven          Review[]           @relation("ReviewsGiven")
+  reviewsReceived       Review[]           @relation("ReviewsReceived")
+  verification          Verification?
+  reportsCreated        Report[]           @relation("ReportsCreated")
+  reportsReceived       Report[]           @relation("ReportsReceived")
+  blockedBy             BlockedUser[]      @relation("BlockedUsers")
+  blocking              BlockedUser[]      @relation("BlockingUsers")
+  notifications         Notification[]
+  userBadges            UserBadge[]
+  favorites             Favorite[]         @relation("UserFavorites")
+  favoritedBy           Favorite[]         @relation("FavoritedBy")
+  streak                Streak?
+
+  @@index([email])
+  @@index([locationCity, locationCountry])
+  @@index([lat, lng])
+  @@index([verificationStatus])
+  @@index([trustScore])
+}
+
+model Skill {
+  id          String      @id @default(uuid())
+  name        String      @unique
+  slug        String      @unique
+  category    String
+  subcategory String?
+  description String?
+  iconUrl     String?
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+
+  userSkills  UserSkill[]
+
+  @@index([category])
+  @@index([slug])
+}
+
+model UserSkill {
+  id               String           @id @default(uuid())
+  userId           String
+  skillId          String
+  skillType        SkillType
+  proficiencyLevel ProficiencyLevel
+  yearsExperience  Int?
+  portfolioUrls    String[]
+  hourlyCredits    Int              @default(1)
+  description      String?
+  isVerified       Boolean          @default(false)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  user             User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skill            Skill            @relation(fields: [skillId], references: [id])
+  sessions         Session[]
+
+  @@index([userId])
+  @@index([skillId])
+  @@index([skillType])
+}
+
+model Session {
+  id                    String        @id @default(uuid())
+  teacherId             String
+  learnerId             String
+  userSkillId           String
+  sessionType           SessionType
+  status                SessionStatus @default(REQUESTED)
+  scheduledAt           DateTime
+  durationHours         Int
+  locationName          String?
+  locationLat           Float?
+  locationLng           Float?
+  remoteMeetingLink     String?
+  creditsAmount         Int
+  sessionNotes          String?
+  teacherCheckedInAt    DateTime?
+  learnerCheckedInAt    DateTime?
+  teacherCheckedOutAt   DateTime?
+  learnerCheckedOutAt   DateTime?
+  verificationPhotoUrl  String?
+  completedAt           DateTime?
+  cancelledAt           DateTime?
+  cancellationReason    String?
+  disputeReason         String?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  teacher               User          @relation("TeacherSessions", fields: [teacherId], references: [id])
+  learner               User          @relation("LearnerSessions", fields: [learnerId], references: [id])
+  userSkill             UserSkill     @relation(fields: [userSkillId], references: [id])
+  transactions          Transaction[]
+  messages              Message[]
+  review                Review?
+  reports               Report[]
+
+  @@index([teacherId])
+  @@index([learnerId])
+  @@index([status])
+  @@index([scheduledAt])
+}
+
+model Availability {
+  id          String   @id @default(uuid())
+  userId      String
+  dayOfWeek   Int
+  startTime   String
+  endTime     String
+  isAvailable Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Transaction {
+  id              String          @id @default(uuid())
+  sessionId       String?
+  fromUserId      String?
+  toUserId        String
+  creditsAmount   Int
+  transactionType TransactionType
+  status          String          @default("completed")
+  description     String?
+  createdAt       DateTime        @default(now())
+
+  session         Session?        @relation(fields: [sessionId], references: [id])
+  fromUser        User?           @relation("FromUser", fields: [fromUserId], references: [id])
+  toUser          User            @relation("ToUser", fields: [toUserId], references: [id])
+
+  @@index([toUserId])
+  @@index([fromUserId])
+  @@index([createdAt])
+}
+
+model Message {
+  id           String      @id @default(uuid())
+  senderId     String
+  receiverId   String
+  sessionId    String?
+  messageText  String
+  messageType  MessageType @default(TEXT)
+  mediaUrl     String?
+  readAt       DateTime?
+  createdAt    DateTime    @default(now())
+
+  sender       User        @relation("SentMessages", fields: [senderId], references: [id])
+  receiver     User        @relation("ReceivedMessages", fields: [receiverId], references: [id])
+  session      Session?    @relation(fields: [sessionId], references: [id])
+
+  @@index([senderId])
+  @@index([receiverId])
+  @@index([createdAt])
+}
+
+model Review {
+  id                       String   @id @default(uuid())
+  sessionId                String   @unique
+  reviewerId               String
+  revieweeId               String
+  overallRating            Int
+  teachingQualityRating    Int?
+  communicationRating      Int?
+  punctualityRating        Int?
+  reviewText               String?
+  isFlagged                Boolean  @default(false)
+  flagReason               String?
+  createdAt                DateTime @default(now())
+  updatedAt                DateTime @updatedAt
+
+  session                  Session  @relation(fields: [sessionId], references: [id])
+  reviewer                 User     @relation("ReviewsGiven", fields: [reviewerId], references: [id])
+  reviewee                 User     @relation("ReviewsReceived", fields: [revieweeId], references: [id])
+
+  @@index([revieweeId])
+  @@index([overallRating])
+}
+
+model Verification {
+  id                  String             @id @default(uuid())
+  userId              String             @unique
+  idDocumentUrl       String?
+  selfieUrl           String?
+  verificationStatus  VerificationStatus @default(PENDING)
+  rejectionReason     String?
+  verifiedAt          DateTime?
+  verifiedByAdminId   String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  user                User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Report {
+  id              String       @id @default(uuid())
+  reporterId      String
+  reportedUserId  String
+  sessionId       String?
+  reason          ReportReason
+  description     String
+  status          ReportStatus @default(PENDING)
+  resolvedAt      DateTime?
+  adminNotes      String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  reporter        User         @relation("ReportsCreated", fields: [reporterId], references: [id])
+  reportedUser    User         @relation("ReportsReceived", fields: [reportedUserId], references: [id])
+  session         Session?     @relation(fields: [sessionId], references: [id])
+
+  @@index([reportedUserId])
+  @@index([status])
+}
+
+model BlockedUser {
+  id            String   @id @default(uuid())
+  blockerId     String
+  blockedUserId String
+  createdAt     DateTime @default(now())
+
+  blocker       User     @relation("BlockingUsers", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedUser   User     @relation("BlockedUsers", fields: [blockedUserId], references: [id], onDelete: Cascade)
+
+  @@unique([blockerId, blockedUserId])
+  @@index([blockerId])
+}
+
+model Notification {
+  id               String    @id @default(uuid())
+  userId           String
+  notificationType String
+  title            String
+  body             String
+  data             Json?
+  isRead           Boolean   @default(false)
+  readAt           DateTime?
+  createdAt        DateTime  @default(now())
+
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([isRead])
+}
+
+model Badge {
+  id          String      @id @default(uuid())
+  name        String      @unique
+  slug        String      @unique
+  description String
+  iconUrl     String
+  criteria    Json
+  isActive    Boolean     @default(true)
+  createdAt   DateTime    @default(now())
+
+  userBadges  UserBadge[]
+}
+
+model UserBadge {
+  id       String   @id @default(uuid())
+  userId   String
+  badgeId  String
+  earnedAt DateTime @default(now())
+
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  badge    Badge    @relation(fields: [badgeId], references: [id])
+
+  @@unique([userId, badgeId])
+  @@index([userId])
+}
+
+model Favorite {
+  id             String   @id @default(uuid())
+  userId         String
+  favoriteUserId String
+  createdAt      DateTime @default(now())
+
+  user           User     @relation("UserFavorites", fields: [userId], references: [id], onDelete: Cascade)
+  favoriteUser   User     @relation("FavoritedBy", fields: [favoriteUserId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, favoriteUserId])
+  @@index([userId])
+}
+
+model Streak {
+  userId            String   @id
+  currentStreakDays Int      @default(0)
+  longestStreakDays Int      @default(0)
+  lastActivityDate  DateTime?
+  updatedAt         DateTime @updatedAt
+
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
