@@ -14,11 +14,18 @@
     "format": "prettier --write \"**/*.{ts,tsx,md}\"",
     "db:migrate": "cd packages/database && npx prisma migrate dev",
     "db:push": "cd packages/database && npx prisma db push",
-    "db:seed": "cd packages/database && npx prisma db seed"
+    "db:seed": "cd packages/database && npx prisma db seed",
+    "test:production": "node test-production-ready.js",
+    "start:all": "concurrently \"npm run dev:api\" \"npm run dev:web\"",
+    "dev:api": "cd apps/api && npm run dev",
+    "dev:web": "cd apps/web && npm run dev"
   },
   "devDependencies": {
-    "turbo": "^1.10.16",
+    "axios": "^1.13.2",
+    "concurrently": "^9.2.1",
     "prettier": "^3.0.3",
+    "socket.io-client": "^4.8.1",
+    "turbo": "^1.10.16",
     "typescript": "^5.2.2"
   }
 }

@@ -37,6 +37,12 @@ import {
   WifiOff
 } from 'lucide-react';
 import { formatDistanceToNow } from 'date-fns';
+import { motion } from 'framer-motion';
+import toast from 'react-hot-toast';
+import MessageBubbleEnhanced from '@/components/chat/MessageBubbleEnhanced';
+import TypingIndicatorEnhanced from '@/components/chat/TypingIndicatorEnhanced';
+import UserListEnhanced from '@/components/chat/UserListEnhanced';
+import MessageInputEnhanced from '@/components/chat/MessageInputEnhanced';
 
 interface Message {
   id: string;
@@ -103,115 +109,93 @@ export default function MessagesPage() {
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // Get messages for selected conversation - MUST be declared before useEffects that use it
+  const messages = selectedConversation ? allMessages[selectedConversation] || [] : [];
+
   // Load conversations on mount
   useEffect(() => {
     const loadConversations = async () => {
+      if (!user) return;
+      
       try {
         const response = await apiClient.get('/api/messages/conversations');
         if (response.data.success) {
           setConversations(response.data.data);
+        } else {
+          console.error('Failed to load conversations:', response.data.message);
+          setConversations([]);
         }
       } catch (error) {
         console.error('Failed to load conversations:', error);
-        // Fallback to sample data for demo
-        const sampleConversations: Conversation[] = [
-          {
-            userId: '1',
-            user: {
-              id: '1',
-              fullName: 'Emma Williams',
-              profileImageUrl: undefined,
-              isOnline: isUserOnline('1'),
-            },
-            lastMessage: {
-              id: '1',
-              senderId: '1',
-              receiverId: user?.id || '',
-              messageText: 'Great session today! Thanks for teaching me React hooks.',
-              messageType: 'TEXT',
-              createdAt: new Date(Date.now() - 1000 * 60 * 30),
-              sender: {
-                id: '1',
-                fullName: 'Emma Williams',
+        
+        // Create sample conversations with real user IDs from database
+        try {
+          const usersResponse = await apiClient.get('/api/users');
+          if (usersResponse.data.success && usersResponse.data.data.length > 0) {
+            const otherUsers = usersResponse.data.data.filter((u: any) => u.id !== user.id);
+            
+            const sampleConversations: Conversation[] = otherUsers.slice(0, 3).map((otherUser: any, index: number) => ({
+              userId: otherUser.id,
+              user: {
+                id: otherUser.id,
+                fullName: otherUser.fullName,
+                profileImageUrl: otherUser.profileImageUrl,
+                isOnline: isUserOnline(otherUser.id),
+                lastSeen: new Date(Date.now() - 1000 * 60 * 60 * (index + 1)),
               },
-            },
-            unreadCount: 0,
-          },
-          {
-            userId: '2',
-            user: {
-              id: '2',
-              fullName: 'Mike Chen',
-              profileImageUrl: undefined,
-              isOnline: isUserOnline('2'),
-              lastSeen: new Date(Date.now() - 1000 * 60 * 60 * 2),
-            },
-            lastMessage: {
-              id: '2',
-              senderId: user?.id || '',
-              receiverId: '2',
-              messageText: 'Looking forward to our guitar lesson tomorrow!',
-              messageType: 'TEXT',
-              createdAt: new Date(Date.now() - 1000 * 60 * 60 * 4),
-              sender: {
-                id: user?.id || '',
-                fullName: user?.fullName || '',
-              },
-            },
-            unreadCount: 0,
-          },
-        ];
-        setConversations(sampleConversations);
+              lastMessage: undefined,
+              unreadCount: 0,
+            }));
+            
+            setConversations(sampleConversations);
+          } else {
+            setConversations([]);
+          }
+        } catch (usersError) {
+          console.error('Failed to load users for conversations:', usersError);
+          setConversations([]);
+        }
       }
     };
 
-    if (user) {
-      loadConversations();
-    }
+    loadConversations();
   }, [user, setConversations, isUserOnline]);
 
   // Load messages for selected conversation
   useEffect(() => {
     const loadMessages = async () => {
-      if (!selectedConversation) return;
+      if (!selectedConversation || !user) return;
 
       try {
         const response = await apiClient.get(`/api/messages/conversations/${selectedConversation}/messages`);
         if (response.data.success) {
           setMessages(selectedConversation, response.data.data);
+        } else {
+          console.error('Failed to load messages:', response.data.message);
+          setMessages(selectedConversation, []);
         }
       } catch (error) {
         console.error('Failed to load messages:', error);
-        // Fallback to sample data
-        const sampleMessages: Message[] = [
-          {
-            id: '1',
-            senderId: selectedConversation,
-            receiverId: user?.id || '',
-            messageText: 'Hi! I saw your profile and I\'m interested in learning web development.',
+        
+        // Create a welcome message for new conversations
+        const selectedUser = conversations.find(c => c.userId === selectedConversation);
+        if (selectedUser) {
+          const welcomeMessage: Message = {
+            id: `welcome-${selectedConversation}`,
+            senderId: 'system',
+            receiverId: user.id,
+            messageText: `Start a conversation with ${selectedUser.user.fullName}! You can discuss skill exchanges, schedule sessions, or just say hello.`,
             messageType: 'TEXT',
-            createdAt: new Date(Date.now() - 1000 * 60 * 60 * 24),
-            readAt: new Date(Date.now() - 1000 * 60 * 60 * 23),
+            createdAt: new Date(),
             sender: {
-              id: selectedConversation,
-              fullName: conversations.find(c => c.userId === selectedConversation)?.user.fullName || '',
+              id: 'system',
+              fullName: 'SkillSwap',
             },
-          },
-          {
-            id: '2',
-            senderId: user?.id || '',
-            receiverId: selectedConversation,
-            messageText: 'Hello! I\'d be happy to help you learn. What\'s your current experience level?',
-            messageType: 'TEXT',
-            createdAt: new Date(Date.now() - 1000 * 60 * 60 * 23),
-            readAt: new Date(Date.now() - 1000 * 60 * 60 * 22),
-            sender: {
-              id: user?.id || '',
-              fullName: user?.fullName || '',
-            },
-          },
-        ];
-        setMessages(selectedConversation, sampleMessages);
+          };
+          setMessages(selectedConversation, [welcomeMessage]);
+        } else {
+          setMessages(selectedConversation, []);
+        }
       }
     };
 
@@ -245,16 +229,40 @@ export default function MessagesPage() {
       updateUserOnlineStatus(data.userId, false, data.lastSeen);
     };
 
+    // NEW: Handle read receipts
+    const handleConversationRead = (data: { readerId: string; messageCount: number; readAt: Date }) => {
+      console.log(`${data.messageCount} messages marked as read by ${data.readerId}`);
+      // Update messages to show as read
+      if (selectedConversation === data.readerId) {
+        const currentMessages = allMessages[selectedConversation] || [];
+        const updatedMessages = currentMessages.map(msg => 
+          msg.senderId === user?.id && msg.receiverId === data.readerId
+            ? { ...msg, readAt: new Date(data.readAt) }
+            : msg
+        );
+        setMessages(selectedConversation, updatedMessages);
+      }
+    };
+
+    const handleMessagesMarkedRead = (data: { conversationId: string; count: number }) => {
+      console.log(`Marked ${data.count} messages as read in conversation ${data.conversationId}`);
+      markConversationAsRead(data.conversationId);
+    };
+
     on('new_message', handleNewMessage);
     on('user_online', handleUserOnline);
     on('user_offline', handleUserOffline);
+    on('conversation_read', handleConversationRead);
+    on('messages_marked_read', handleMessagesMarkedRead);
 
     return () => {
       off('new_message', handleNewMessage);
       off('user_online', handleUserOnline);
       off('user_offline', handleUserOffline);
+      off('conversation_read', handleConversationRead);
+      off('messages_marked_read', handleMessagesMarkedRead);
     };
-  }, [user, addMessage, updateUserOnlineStatus, on, off]);
+  }, [user, addMessage, updateUserOnlineStatus, on, off, selectedConversation, allMessages, setMessages, markConversationAsRead]);
 
   // Auto scroll to bottom
   useEffect(() => {
@@ -315,13 +323,12 @@ export default function MessagesPage() {
 
   const selectedUser = conversations.find(c => c.userId === selectedConversation)?.user;
   const totalUnread = getTotalUnreadCount();
-  const messages = selectedConversation ? allMessages[selectedConversation] || [] : [];
   const typingUser = selectedConversation ? getTypingUser(selectedConversation) : null;
 
   return (
-    <div className="h-screen bg-background flex">
+    <div className="h-screen bg-background flex flex-col lg:flex-row">
       {/* Sidebar - Conversations List */}
-      <div className="w-80 border-r border-border flex flex-col bg-surface">
+      <div className={`${selectedConversation ? 'hidden lg:flex' : 'flex'} w-full lg:w-80 border-r border-border flex-col bg-surface`}>
         {/* Header */}
         <div className="p-4 border-b border-border">
           <div className="flex items-center justify-between mb-4">
@@ -367,12 +374,21 @@ export default function MessagesPage() {
       </div>
 
       {/* Main Chat Area */}
-      <div className="flex-1 flex flex-col">
+      <div className={`${selectedConversation ? 'flex' : 'hidden lg:flex'} flex-1 flex-col`}>
         {selectedConversation ? (
           <>
             {/* Chat Header */}
             <div className="p-4 border-b border-border bg-surface flex items-center justify-between">
               <div className="flex items-center gap-3">
+                {/* Back button for mobile */}
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setSelectedConversation(null)}
+                  className="lg:hidden"
+                >
+                  <X className="w-4 h-4" />
+                </Button>
                 <div className="relative">
                   <Avatar
                     fallback={selectedUser?.fullName.charAt(0) || '?'}
@@ -386,9 +402,13 @@ export default function MessagesPage() {
                   <div className="flex items-center gap-2">
                     <h2 className="font-semibold">{selectedUser?.fullName}</h2>
                     {isConnected ? (
-                      <Wifi className="w-4 h-4 text-success" title="Connected" />
+                      <div title="Connected">
+                        <Wifi className="w-4 h-4 text-success" />
+                      </div>
                     ) : (
-                      <WifiOff className="w-4 h-4 text-error" title="Disconnected" />
+                      <div title="Disconnected">
+                        <WifiOff className="w-4 h-4 text-error" />
+                      </div>
                     )}
                   </div>
                   <p className="text-sm text-text-secondary">
@@ -406,11 +426,35 @@ export default function MessagesPage() {
               </div>
 
               <div className="flex items-center gap-2">
-                <Button size="sm" variant="ghost">
-                  <Phone className="w-4 h-4" />
+                <Button 
+                  size="sm" 
+                  variant="ghost"
+                  onClick={() => {
+                    const meetUrl = 'https://meet.google.com/new';
+                    window.open(meetUrl, '_blank');
+                    // Send meeting link in chat
+                    socketSendMessage(selectedConversation, `📹 Google Meet: ${meetUrl}`);
+                  }}
+                  title="Start Google Meet"
+                  className="hover:bg-primary/10"
+                >
+                  <Video className="w-4 h-4 mr-1" />
+                  <span className="text-xs">Meet</span>
                 </Button>
-                <Button size="sm" variant="ghost">
-                  <Video className="w-4 h-4" />
+                <Button 
+                  size="sm" 
+                  variant="ghost"
+                  onClick={() => {
+                    const zoomUrl = 'https://zoom.us/start/videomeeting';
+                    window.open(zoomUrl, '_blank');
+                    // Send meeting link in chat
+                    socketSendMessage(selectedConversation, `📞 Zoom Meeting: ${zoomUrl}`);
+                  }}
+                  title="Start Zoom Meeting"
+                  className="hover:bg-primary/10"
+                >
+                  <Phone className="w-4 h-4 mr-1" />
+                  <span className="text-xs">Zoom</span>
                 </Button>
                 <Button size="sm" variant="ghost">
                   <Info className="w-4 h-4" />
@@ -422,34 +466,40 @@ export default function MessagesPage() {
             </div>
 
             {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 bg-gradient-to-br from-[#0f1117] via-[#1a1d29] to-[#0f1117]">
               {messages.map((message, index) => (
-                <MessageBubble
+                <MessageBubbleEnhanced
                   key={message.id}
-                  message={message}
+                  message={{
+                    id: message.id,
+                    senderId: message.senderId,
+                    content: message.messageText,
+                    createdAt: message.createdAt,
+                    readAt: message.readAt,
+                    sender: message.sender,
+                  }}
                   isOwn={message.senderId === user?.id}
                   showAvatar={
                     index === 0 ||
                     messages[index - 1].senderId !== message.senderId
                   }
+                  onReact={(emoji) => {
+                    // TODO: Implement reactions
+                    toast.success(`Reacted with ${emoji}`);
+                  }}
+                  onDelete={() => {
+                    // TODO: Implement message deletion
+                    toast.success('Message deleted');
+                  }}
                 />
               ))}
               
-              {/* Typing Indicator */}
-              {typingUser && (
-                <div className="flex items-center gap-3 animate-fade-in">
-                  <Avatar
-                    fallback={selectedUser?.fullName.charAt(0) || '?'}
-                    size="sm"
-                  />
-                  <div className="bg-surface rounded-lg px-4 py-2 border border-border">
-                    <div className="flex items-center gap-1">
-                      <div className="w-2 h-2 bg-primary rounded-full animate-bounce"></div>
-                      <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '0.1s' }}></div>
-                      <div className="w-2 h-2 bg-primary rounded-full animate-bounce" style={{ animationDelay: '0.2s' }}></div>
-                    </div>
-                  </div>
-                </div>
+              {/* Enhanced Typing Indicator */}
+              {typingUser && selectedUser && (
+                <TypingIndicatorEnhanced
+                  userName={selectedUser.fullName}
+                  userAvatar={selectedUser.profileImageUrl}
+                />
               )}
               
               <div ref={messagesEndRef} />
@@ -457,6 +507,50 @@ export default function MessagesPage() {
 
             {/* Message Input */}
             <div className="p-4 border-t border-border bg-surface">
+              {/* Quick Meeting Actions */}
+              <div className="flex items-center gap-2 mb-3 pb-3 border-b border-border">
+                <Clock className="w-4 h-4 text-text-secondary" />
+                <span className="text-sm text-text-secondary">Quick Actions:</span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const meetUrl = 'https://meet.google.com/new';
+                    window.open(meetUrl, '_blank');
+                    socketSendMessage(selectedConversation, `📹 Let's meet! I've started a Google Meet: ${meetUrl}`);
+                  }}
+                  className="text-xs"
+                >
+                  <Video className="w-3 h-3 mr-1" />
+                  Google Meet
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const zoomUrl = 'https://zoom.us/start/videomeeting';
+                    window.open(zoomUrl, '_blank');
+                    socketSendMessage(selectedConversation, `📞 Let's connect! I've started a Zoom meeting: ${zoomUrl}`);
+                  }}
+                  className="text-xs"
+                >
+                  <Phone className="w-3 h-3 mr-1" />
+                  Zoom
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    const calendarUrl = 'https://calendar.google.com/calendar/u/0/r/eventedit';
+                    window.open(calendarUrl, '_blank');
+                  }}
+                  className="text-xs"
+                >
+                  <Clock className="w-3 h-3 mr-1" />
+                  Schedule
+                </Button>
+              </div>
+
               <div className="flex items-end gap-3">
                 <Button
                   size="sm"

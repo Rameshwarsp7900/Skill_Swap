@@ -10,23 +10,37 @@ const router = Router();
 // Get all conversations for the current user
 router.get('/conversations', authenticate, async (req: AuthRequest, res, next) => {
   try {
-    // Get all unique conversation partners
-    const conversations = await prisma.$queryRaw`
-      SELECT DISTINCT
-        CASE 
-          WHEN "senderId" = ${req.userId} THEN "receiverId"
-          ELSE "senderId"
-        END as "userId",
-        MAX("createdAt") as "lastMessageAt"
-      FROM "Message"
-      WHERE "senderId" = ${req.userId} OR "receiverId" = ${req.userId}
-      GROUP BY 
-        CASE 
-          WHEN "senderId" = ${req.userId} THEN "receiverId"
-          ELSE "senderId"
-        END
-      ORDER BY "lastMessageAt" DESC
-    ` as Array<{ userId: string; lastMessageAt: Date }>;
+    // Get all messages involving the current user
+    const messages = await prisma.message.findMany({
+      where: {
+        OR: [
+          { senderId: req.userId },
+          { receiverId: req.userId },
+        ],
+      },
+      select: {
+        senderId: true,
+        receiverId: true,
+        createdAt: true,
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    // Extract unique conversation partners
+    const conversationMap = new Map<string, Date>();
+    
+    messages.forEach(message => {
+      const otherUserId = message.senderId === req.userId ? message.receiverId : message.senderId;
+      
+      if (!conversationMap.has(otherUserId) || conversationMap.get(otherUserId)! < message.createdAt) {
+        conversationMap.set(otherUserId, message.createdAt);
+      }
+    });
+
+    const conversations = Array.from(conversationMap.entries()).map(([userId, lastMessageAt]) => ({
+      userId,
+      lastMessageAt,
+    }));
 
     // Get user details and last message for each conversation
     const conversationsWithDetails = await Promise.all(
@@ -235,13 +249,27 @@ router.put('/:messageId/read', authenticate, async (req: AuthRequest, res, next)
   }
 });
 
-// Mark all messages in a conversation as read
+// Mark all messages in a conversation as read (FIXED)
 router.put('/conversations/:userId/read-all', authenticate, async (req: AuthRequest, res, next) => {
   try {
+    const currentUserId = req.userId;
+    const otherUserId = req.params.userId;
+
+    // Get all unread messages from this conversation
+    const unreadMessages = await prisma.message.findMany({
+      where: {
+        senderId: otherUserId,
+        receiverId: currentUserId,
+        readAt: null,
+      },
+      select: { id: true },
+    });
+
+    // Mark all as read
     const result = await prisma.message.updateMany({
       where: {
-        senderId: req.params.userId,
-        receiverId: req.userId,
+        senderId: otherUserId,
+        receiverId: currentUserId,
         readAt: null,
       },
       data: {
@@ -249,15 +277,27 @@ router.put('/conversations/:userId/read-all', authenticate, async (req: AuthRequ
       },
     });
 
-    // Emit read receipts for all messages
-    io.to(`user:${req.params.userId}`).emit('conversation_read', {
-      userId: req.userId,
+    // Emit real-time notification to sender
+    io.to(`user:${otherUserId}`).emit('conversation_read', {
+      readerId: currentUserId,
+      messageCount: result.count,
       readAt: new Date(),
+      timestamp: new Date().toISOString(),
+    });
+
+    // Also emit to current user for UI update
+    io.to(`user:${currentUserId}`).emit('messages_marked_read', {
+      conversationId: otherUserId,
+      count: result.count,
     });
 
     res.json({ 
       success: true, 
       message: `Marked ${result.count} messages as read`,
+      data: {
+        count: result.count,
+        readAt: new Date(),
+      },
     });
   } catch (error) {
     next(error);

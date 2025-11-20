@@ -6,6 +6,58 @@ import { profileUpdateSchema } from '@skillswap/shared';
 
 const router = Router();
 
+// Get all users (for conversations and discovery)
+router.get('/', authenticate, async (req: AuthRequest, res, next) => {
+  try {
+    const { page = 1, limit = 50, search } = req.query;
+    
+    const users = await prisma.user.findMany({
+      where: {
+        AND: [
+          { id: { not: req.userId } }, // Exclude current user
+          { isActive: true }, // Only active users
+          search ? {
+            OR: [
+              { fullName: { contains: search as string, mode: 'insensitive' } },
+              { bio: { contains: search as string, mode: 'insensitive' } },
+            ],
+          } : {},
+        ],
+      },
+      select: {
+        id: true,
+        fullName: true,
+        profileImageUrl: true,
+        bio: true,
+        locationCity: true,
+        locationCountry: true,
+        verificationStatus: true,
+        trustScore: true,
+        lastActiveAt: true,
+        userSkills: {
+          where: { skillType: 'OFFERING' },
+          take: 3,
+          include: {
+            skill: {
+              select: {
+                name: true,
+                category: true,
+              },
+            },
+          },
+        },
+      },
+      orderBy: { lastActiveAt: 'desc' },
+      skip: (Number(page) - 1) * Number(limit),
+      take: Number(limit),
+    });
+
+    res.json({ success: true, data: users });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // Get current user
 router.get('/me', authenticate, async (req: AuthRequest, res, next) => {
   try {
